@@ -1,0 +1,450 @@
+openapi: 3.1.0
+info:
+  title: Marketplace Order Fulfillment Training API
+  version: 1.0.0
+  description: |
+    Initial public API contract for product browsing and application/database health.
+    Unknown query parameters are rejected with the standard 400 error response.
+servers:
+  - url: http://localhost:3001
+    description: Local development
+tags:
+  - name: Products
+  - name: Health
+paths:
+  /api/v1/products:
+    get:
+      operationId: listProducts
+      summary: List persisted products
+      description: |
+        Returns a deterministic server-side page. Search matches product name or SKU
+        case-insensitively. Only the documented query parameters are accepted. Each
+        response reflects currently committed matching data for that request; separate
+        requests do not share a pagination snapshot.
+      tags:
+        - Products
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/SortBy'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Status'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Product page
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProducts'
+              examples:
+                populated:
+                  value:
+                    data:
+                      - id: 8fae88c0-9806-42ef-bf33-20e4e7cf889f
+                        sku: DEMO-001
+                        name: Training Shipping Box
+                        price: '12.50'
+                        currency: USD
+                        status: ACTIVE
+                        createdAt: '2026-07-30T00:00:00.000Z'
+                        updatedAt: '2026-07-30T00:00:00.000Z'
+                    meta:
+                      currentPage: 1
+                      pageSize: 20
+                      totalItems: 25
+                      totalPages: 2
+                beyondLastPage:
+                  value:
+                    data: []
+                    meta:
+                      currentPage: 99
+                      pageSize: 20
+                      totalItems: 25
+                      totalPages: 2
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      summary: Check application and PostgreSQL availability
+      tags:
+        - Health
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Application and database are healthy
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResult'
+              example:
+                overall: HEALTHY
+                application:
+                  status: HEALTHY
+                database:
+                  status: HEALTHY
+                timestamp: '2026-07-30T00:00:00.000Z'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: Application is running but PostgreSQL is unavailable
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnhealthyResult'
+              example:
+                statusCode: 503
+                code: DATABASE_UNAVAILABLE
+                message: A required service is unavailable.
+                errors: []
+                path: /api/v1/health
+                requestId: 4032a747-41d0-43da-a691-06bf29e651a1
+                timestamp: '2026-07-30T00:00:00.000Z'
+                overall: UNHEALTHY
+                application:
+                  status: HEALTHY
+                database:
+                  status: UNHEALTHY
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+components:
+  parameters:
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Positive server-side page number.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Number of products per page.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    SortBy:
+      name: sortBy
+      in: query
+      required: false
+      description: |
+        One sortable field and direction. When absent, results use createdAt DESC.
+        ID ascending is always appended as a deterministic tie-breaker.
+      schema:
+        type: string
+        pattern: '^(name|sku|price|status|createdAt|updatedAt):(ASC|DESC)$'
+        default: createdAt:DESC
+      example: name:ASC
+    Search:
+      name: search
+      in: query
+      required: false
+      description: Case-insensitive product name or SKU search.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+      example: DEMO
+    Status:
+      name: status
+      in: query
+      required: false
+      description: Exact product status filter.
+      schema:
+        $ref: '#/components/schemas/ProductStatus'
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: |
+        Optional safe correlation ID. Invalid values are replaced by a generated UUID.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+  headers:
+    RequestId:
+      description: Request correlation ID used by the response and structured logs.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: Query validation failed or an unknown query parameter was supplied
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            statusCode: 400
+            code: VALIDATION_ERROR
+            message: The request is invalid.
+            errors:
+              - field: limit
+                code: MAX_VALUE
+                message: limit must not be greater than 100.
+            path: /api/v1/products
+            requestId: 4032a747-41d0-43da-a691-06bf29e651a1
+            timestamp: '2026-07-30T00:00:00.000Z'
+    TooManyRequests:
+      description: Global request rate limit exceeded
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            statusCode: 429
+            code: RATE_LIMIT_EXCEEDED
+            message: Too many requests. Try again later.
+            errors: []
+            path: /api/v1/products
+            requestId: 4032a747-41d0-43da-a691-06bf29e651a1
+            timestamp: '2026-07-30T00:00:00.000Z'
+    InternalServerError:
+      description: Unexpected server error
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            statusCode: 500
+            code: INTERNAL_SERVER_ERROR
+            message: An unexpected error occurred.
+            errors: []
+            path: /api/v1/products
+            requestId: 4032a747-41d0-43da-a691-06bf29e651a1
+            timestamp: '2026-07-30T00:00:00.000Z'
+  schemas:
+    ProductStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - INACTIVE
+    Product:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - sku
+        - name
+        - price
+        - currency
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        sku:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Z0-9][A-Z0-9._-]*$'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        price:
+          type: string
+          pattern: '^\d{1,10}\.\d{2}$'
+          description: Exact non-negative decimal amount; never a binary float.
+          example: '12.50'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          example: USD
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PaginationMeta:
+      type: object
+      additionalProperties: false
+      required:
+        - currentPage
+        - pageSize
+        - totalItems
+        - totalPages
+      properties:
+        currentPage:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalItems:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    PaginatedProducts:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+    ValidationError:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - code
+        - message
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+    ApiError:
+      type: object
+      additionalProperties: false
+      required:
+        - statusCode
+        - code
+        - message
+        - errors
+        - path
+        - requestId
+        - timestamp
+      properties:
+        statusCode:
+          type: integer
+          minimum: 400
+          maximum: 599
+        code:
+          type: string
+        message:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationError'
+        path:
+          type: string
+        requestId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    HealthyComponent:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          const: HEALTHY
+    UnhealthyComponent:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          const: UNHEALTHY
+    HealthResult:
+      type: object
+      additionalProperties: false
+      required:
+        - overall
+        - application
+        - database
+        - timestamp
+      properties:
+        overall:
+          type: string
+          const: HEALTHY
+        application:
+          $ref: '#/components/schemas/HealthyComponent'
+        database:
+          $ref: '#/components/schemas/HealthyComponent'
+        timestamp:
+          type: string
+          format: date-time
+    UnhealthyResult:
+      type: object
+      additionalProperties: false
+      required:
+        - statusCode
+        - code
+        - message
+        - errors
+        - path
+        - requestId
+        - timestamp
+        - overall
+        - application
+        - database
+      properties:
+        statusCode:
+          type: integer
+          const: 503
+        code:
+          type: string
+          const: DATABASE_UNAVAILABLE
+        message:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationError'
+        path:
+          type: string
+        requestId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        overall:
+          type: string
+          const: UNHEALTHY
+        application:
+          $ref: '#/components/schemas/HealthyComponent'
+        database:
+          $ref: '#/components/schemas/UnhealthyComponent'

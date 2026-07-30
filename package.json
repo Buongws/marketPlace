@@ -1,0 +1,24 @@
+{
+  "name": "marketplace-training",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "24.18.0",
+    "pnpm": "11.17.0"
+  },
+  "packageManager": "pnpm@11.17.0",
+  "scripts": {
+    "dev": "corepack pnpm --parallel --filter @marketplace/api --filter @marketplace/web dev",
+    "format": "corepack pnpm --recursive --if-present format",
+    "lint": "corepack pnpm --recursive --if-present lint",
+    "typecheck": "corepack pnpm --recursive --if-present typecheck",
+    "build": "corepack pnpm --recursive --if-present build",
+    "db:start": "docker compose --env-file .env -f infra/docker/compose.yaml up -d --wait",
+    "db:stop": "docker compose --env-file .env -f infra/docker/compose.yaml down",
+    "db:reset": "docker compose --env-file .env -f infra/docker/compose.yaml down --volumes",
+    "db:migrate": "corepack pnpm --filter @marketplace/api db:migrate",
+    "db:migrate:revert": "corepack pnpm --filter @marketplace/api db:migrate:revert",
+    "db:migrate:show": "corepack pnpm --filter @marketplace/api db:migrate:show",
+    "db:seed": "corepack pnpm --filter @marketplace/api db:seed"
+  }
+}
